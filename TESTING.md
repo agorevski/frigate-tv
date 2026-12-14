@@ -1,6 +1,12 @@
 # Testing
 
-This document describes the test layers, what each device script checks, and the manual acceptance checklist. Results from actual runs are recorded in `PLAN.md` and in the output folders under `tests/out/`. Nothing here is a result on its own.
+This document describes the test layers, device scripts, and manual acceptance checklist. Earlier runs are recorded in `PLAN.md` and script outputs under `tests/out/`.
+
+## Pixel 8 Pro touch smoke test
+
+The debug APK was installed over the existing app on a Pixel 8 Pro running Android 17. In portrait, all four tabs opened by touch, live streams reached LIVE, and the fullscreen Next and Previous controls changed cameras in both directions. Camera grid returned to the dashboard. The People filter was retained after visiting Settings and returning to Events. In landscape, Events, Settings and Live opened by touch and live streaming resumed. The phone's original rotation setting was restored.
+
+The same build passed 111 host tests, Detekt and Android Lint. This was not a playback soak, an audio test, or a test of login or certificate pinning.
 
 ## Test layers
 
@@ -123,7 +129,7 @@ Source: instructions §18 (scenarios 1 to 20). Scripts cover part of several sce
 | 20 | Extended simultaneous playback | 09 | Default 30 minutes; see the note on 09 above |
 
 Additional items from the instructions that no script covers:
-- Phone layout in portrait and landscape, and touch input (§14). **Manual.** No phone was connected for the tests recorded in `PLAN.md`.
+- Phone layout in portrait and landscape, and touch input (§14). See the [Pixel smoke test](#pixel-8-pro-touch-smoke-test) above.
 - Screenshots of all major screens (§18). Scripts save some screens. **Manual** for the full set.
 - Visual design review (§15). **Manual.**
 

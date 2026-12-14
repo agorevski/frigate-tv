@@ -44,6 +44,7 @@ import com.frigatetv.app.data.FrigateRepository
 import com.frigatetv.app.data.displayName
 import com.frigatetv.app.data.orderedCameras
 import com.frigatetv.app.ui.EmptyState
+import com.frigatetv.app.ui.FocusButton
 import com.frigatetv.app.ui.LoadingState
 import com.frigatetv.app.ui.NumericStyle
 import com.frigatetv.app.ui.Space
@@ -61,15 +62,19 @@ fun EventsScreen(state: AppState) {
     val ui by viewModel.state.collectAsState()
     val repo = remember(profile) { FrigateRepository(profile) }
     LaunchedEffect(profile) { viewModel.bind(profile) }
+    if (ui.profile != profile) {
+        LoadingState("Loading events…")
+        return
+    }
 
     val cameras = remember(state.cameras, state.prefs.cameraOrder) {
         orderedCameras(state.cameras, state.prefs.cameraOrder).filter { it.enabled }
     }
 
-    var selected by remember { mutableStateOf<EventUi?>(null) }
+    var selected by remember(profile) { mutableStateOf<EventUi?>(null) }
     // Kept above the detail early return so the list keeps its scroll position and focus on the opened card.
     val gridState = rememberLazyGridState()
-    var openedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openedId by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
     val returnFocus = remember { FocusRequester() }
 
     val rows = ui.rows
@@ -80,8 +85,8 @@ fun EventsScreen(state: AppState) {
     // the detail view paged to an event that was never on screen.
     LaunchedEffect(selected) {
         if (selected != null) return@LaunchedEffect
-        val id = openedId
-        val rowIndex = if (id == null) -1 else rows.indexOfFirst { it is CardRow && it.ui.id == id }
+        val id = openedId ?: return@LaunchedEffect
+        val rowIndex = rows.indexOfFirst { it is CardRow && it.ui.id == id }
         if (rowIndex >= 0) {
             withFrameNanos {}
             val layout = gridState.layoutInfo
@@ -97,8 +102,8 @@ fun EventsScreen(state: AppState) {
                 snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.key == id } }.first { it }
             }
             withFrameNanos {}
+            runCatching { returnFocus.requestFocus() }
         }
-        runCatching { returnFocus.requestFocus() }
     }
 
     val current = selected
@@ -173,6 +178,7 @@ fun EventsScreen(state: AppState) {
                 load is EventsLoad.Failed -> EmptyState(
                     title = "Could not load events.",
                     message = load.message ?: "Check the server connection and try again.",
+                    action = { FocusButton("Retry", onClick = viewModel::retry) },
                 )
                 rows.isEmpty() -> EmptyState(
                     title = "No events for this filter.",

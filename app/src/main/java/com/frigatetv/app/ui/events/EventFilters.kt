@@ -14,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.frigatetv.app.ui.Accent
 import com.frigatetv.app.ui.FocusSurface
@@ -54,7 +56,7 @@ internal fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
         shape = ChipShape,
         contentPadding = PaddingValues(horizontal = Space.sm, vertical = 6.dp),
         // Hug the label: never stretched or squeezed by the parent row.
-        modifier = Modifier.width(IntrinsicSize.Max).heightIn(min = 40.dp),
+        modifier = Modifier.width(IntrinsicSize.Max).heightIn(min = 40.dp).semantics { this.selected = selected },
     ) { _ ->
         Text(
             text,

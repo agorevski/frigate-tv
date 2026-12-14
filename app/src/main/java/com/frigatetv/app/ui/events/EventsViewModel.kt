@@ -1,29 +1,26 @@
 package com.frigatetv.app.ui.events
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.frigatetv.app.data.FrigateApi
 import com.frigatetv.app.data.FrigateRepository
 import com.frigatetv.app.data.ServerProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-/** Result of the latest event query. The list stays on screen while a new filter loads. */
+/** Result of the current profile, camera and time-range query. */
 sealed interface EventsLoad {
     data object Loading : EventsLoad
     data class Loaded(val events: List<EventUi>) : EventsLoad
@@ -35,6 +32,7 @@ sealed interface EventsLoad {
  * [cards] is the filtered event list in grid order; the detail view pages through it.
  */
 data class EventsUiState(
+    val profile: ServerProfile? = null,
     val label: LabelFilter = LabelFilter.ALL,
     val range: TimeRange = TimeRange.DAY,
     /** Null means every enabled camera. */
@@ -44,46 +42,57 @@ data class EventsUiState(
     val cards: List<EventUi> = emptyList(),
 )
 
-/** The profile being shown, plus a counter bumped on each entry so the list always refreshes when the tab opens. */
-private data class Session(val profile: ServerProfile, val entry: Int)
+private const val REENTRY_FRESH_MS = 30_000L
+private const val MILLIS_PER_SECOND = 1_000.0
 
-class EventsViewModel(private val api: FrigateApi = FrigateApi()) : ViewModel() {
+private suspend fun fetchEvents(profile: ServerProfile, range: TimeRange, cameraId: String?): List<EventUi> {
+    val now = System.currentTimeMillis() / MILLIS_PER_SECOND
+    val events = FrigateRepository(profile).events(limit = 200, after = now - range.seconds, camera = cameraId)
+    return withContext(Dispatchers.Default) {
+        val zone = ZoneId.systemDefault()
+        events.map { toUi(it, now, zone) }
+    }
+}
+
+class EventsViewModel(
+    private val fetch: suspend (ServerProfile, TimeRange, String?) -> List<EventUi> = ::fetchEvents,
+    private val elapsedMillis: () -> Long = SystemClock::elapsedRealtime,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(EventsUiState())
     val state: StateFlow<EventsUiState> = _state.asStateFlow()
 
-    private val session = MutableStateFlow<Session?>(null)
-    private var repo: FrigateRepository? = null
-    private val zone = ZoneId.systemDefault()
+    private var query: Job? = null
+    private var lastLoadedAt = 0L
 
-    init {
-        // Any change to the session or the filters cancels the query in flight and starts a new one.
-        viewModelScope.launch {
-            combine(
-                session.filterNotNull(),
-                _state.map { it.range to it.cameraId }.distinctUntilChanged(),
-            ) { s, filters -> s.profile to filters }
-                .collectLatest { (profile, filters) -> load(profile, filters.first, filters.second) }
+    /** A quick return to the tab reuses the current request or result, never another profile's cards. */
+    fun bind(profile: ServerProfile) {
+        val s = _state.value
+        val fresh = s.load is EventsLoad.Loaded && elapsedMillis() - lastLoadedAt < REENTRY_FRESH_MS
+        if (s.profile != profile) {
+            request(s.copy(profile = profile, cameraId = null))
+        } else if (query?.isActive != true && !fresh) {
+            request(s)
         }
     }
 
-    /**
-     * Called when the Events tab appears or the active profile changes. Shows loading,
-     * then reloads from the server.
-     */
-    fun bind(profile: ServerProfile) {
-        _state.update { withRows(it.copy(load = EventsLoad.Loading)) }
-        session.update { Session(profile, (it?.entry ?: 0) + 1) }
+    fun setLabel(label: LabelFilter) {
+        _state.update { if (label == it.label) it else withRows(it.copy(label = label)) }
     }
 
-    fun setLabel(label: LabelFilter) = mutate { it.copy(label = label) }
+    fun setRange(range: TimeRange) {
+        val s = _state.value
+        if (range != s.range) request(s.copy(range = range))
+    }
 
-    fun setRange(range: TimeRange) = mutate { it.copy(range = range) }
+    fun setCamera(cameraId: String?) {
+        val s = _state.value
+        if (cameraId != s.cameraId) request(s.copy(cameraId = cameraId))
+    }
 
-    fun setCamera(cameraId: String?) = mutate { it.copy(cameraId = cameraId) }
-
-    private fun mutate(transform: (EventsUiState) -> EventsUiState) {
-        _state.update { withRows(transform(it)) }
+    fun retry() {
+        val s = _state.value
+        if (s.load is EventsLoad.Failed) request(s)
     }
 
     private fun withRows(s: EventsUiState): EventsUiState {
@@ -92,28 +101,26 @@ class EventsViewModel(private val api: FrigateApi = FrigateApi()) : ViewModel() 
         return s.copy(rows = rows, cards = rows.mapNotNull { (it as? CardRow)?.ui })
     }
 
-    private suspend fun load(profile: ServerProfile, range: TimeRange, cameraId: String?) {
-        val repository = repositoryFor(profile)
-        val now = System.currentTimeMillis() / 1000.0
-        val load = runCatching {
-            val events = repository.events(limit = 200, after = now - range.seconds, camera = cameraId)
-            // Formatting dates for hundreds of events is CPU work; keep it off the main thread.
-            val ui = withContext(Dispatchers.Default) { events.map { toUi(it, now, zone) } }
-            EventsLoad.Loaded(ui)
-        }.getOrElse { e ->
-            // A superseded load must not overwrite the newer result, so cancellation is never recorded.
-            if (e is CancellationException) throw e
-            EventsLoad.Failed(e.message)
+    private fun request(s: EventsUiState) {
+        query?.cancel()
+        _state.value = s.copy(load = EventsLoad.Loading, rows = emptyList(), cards = emptyList())
+        val profile = s.profile ?: return
+        query = viewModelScope.launch {
+            val load = runCatching { EventsLoad.Loaded(fetch(profile, s.range, s.cameraId)) }
+                .getOrElse { e ->
+                    if (e is CancellationException) throw e
+                    EventsLoad.Failed(e.message)
+                }
+            // A slow HTTP call may finish after a newer filter or server has already loaded.
+            ensureActive()
+            if (load is EventsLoad.Loaded) lastLoadedAt = elapsedMillis()
+            _state.update { withRows(it.copy(load = load)) }
         }
-        mutate { it.copy(load = load) }
     }
-
-    private fun repositoryFor(profile: ServerProfile): FrigateRepository =
-        repo?.takeIf { it.profile == profile } ?: FrigateRepository(profile, api).also { repo = it }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
-            initializer { EventsViewModel(FrigateApi()) }
+            initializer { EventsViewModel() }
         }
     }
 }

@@ -17,12 +17,8 @@ import com.frigatetv.app.R
 import kotlinx.coroutines.delay
 
 /**
- * Launch artwork drawn edge to edge over the already-composing app. Landscape (TV) uses the 16:9
- * art, which matches the window background exactly; portrait resolves a lens-centred variant
- * (drawable-port-nodpi) so the center-crop never cuts the lens off. Both sit on the art's edge
- * colour, which is also the system-splash and portrait window colour, so the handoff is seamless.
- * Holds briefly, fades out, then calls [onFinished]. The app underneath connects in parallel, so
- * the hold costs no startup time.
+ * TV-only launch artwork. The live screen connects behind the overlay during the hold and fade.
+ * Phones go straight from the system splash to the interactive app.
  */
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {

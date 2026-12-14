@@ -5,6 +5,8 @@ package com.frigatetv.app.ui
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -35,6 +37,8 @@ class EventsScreenTest : FrigateUiTest() {
         waitForText("4 events")
         compose.onNodeWithText("People").performClick()
         waitForText("2 person events")
+        compose.onNodeWithText("People").assertIsSelected()
+        compose.onNodeWithText("Vehicles").assertIsNotSelected()
         compose.onAllNodesWithText("Person").assertCountEquals(2)
         compose.onAllNodes(hasText("Car")).assertCountEquals(0)
         compose.onAllNodes(hasText("Cat")).assertCountEquals(0)
@@ -68,5 +72,6 @@ class EventsScreenTest : FrigateUiTest() {
         frigate.shutdown()
         openTab("Events")
         waitForText("Could not load events.")
+        compose.onNodeWithText("Retry").assertIsDisplayed()
     }
 }

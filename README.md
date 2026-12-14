@@ -6,7 +6,7 @@ A native Android client for a self-hosted [Frigate](https://frigate.video) NVR o
 
 This is an early build. The table reflects what has been run on hardware, not what is planned.
 
-The "Verified" rows were recorded before the repository refactor (ViewModels, `FrigateRepository`, `player/`) and the Frigate login and certificate pinning changes were merged. The merged code has not been run on a TV or phone. Those changes are covered by JVM unit tests and Robolectric UI tests only.
+The Google TV results predate the repository refactor. The current debug build was also tested on a Pixel 8 Pro; see [Testing](TESTING.md#pixel-8-pro-touch-smoke-test) for exactly what was exercised.
 
 | Area | State |
 | --- | --- |
@@ -19,9 +19,9 @@ The "Verified" rows were recorded before the repository refactor (ViewModels, `F
 | Profile activation, deletion, favorites and camera order | Verified manually on Google TV Streamer |
 | Network interruption and automatic recovery | Not tested on device |
 | Audio (selected camera) | Sound state shown; audible output not measured |
-| Phone (portrait/landscape, touch) | Not tested (no phone connected) |
+| Phone (portrait/landscape, touch) | Verified on Pixel 8 Pro: tab navigation, live streams, fullscreen camera switching and event-filter retention |
 | Long-running multi-stream test | Not done (`tests/09_soak.sh` exists; no recorded 30-minute run) |
-| Refactor (repository, per-screen ViewModels, `player/`) | Unit and Robolectric tests only; not run on device since merge |
+| Refactor (repository, per-screen ViewModels, `player/`) | Pixel smoke test and host tests; current build not retested on Google TV |
 | Frigate login (token, one re-login on 401) | Unit tests only (`auth/FrigateAuthTest`); not run on device or against an auth-enforcing server |
 | Self-signed certificate pinning (per profile) | No automated test; not run on device |
 | Password encryption (Android Keystore) | Not unit-tested (needs Android Keystore); not run on device |
@@ -95,7 +95,7 @@ Regenerate a baseline only after deliberately accepting new findings: `./gradlew
 
 ## Tests
 
-Checks that need no device or server run on the JVM. Unit and UI tests (104 at the time of writing) run with:
+Checks that need no device or server run on the JVM. Run the unit and UI tests with:
 
 ```sh
 ./gradlew :app:testDebugUnitTest
@@ -172,6 +172,8 @@ Frigate endpoints in use (`data/FrigateApi.kt`). Verified on 0.16.2 (see `ARCHIT
 
 ## Design notes
 
+- On phones, the live screen opens without a second splash. Tap a camera tile to open fullscreen; tap the picture to show Previous, Next, and Camera grid. TV retains its remote controls.
+- Events reuses its current results for 30 seconds when you switch tabs. Changing the camera or time range starts a new query; a failed request can be retried in place.
 - Grid tiles use each camera's detect (sub) stream. The selected camera switches to its record (main) stream after 0.8 s of focus, which gives it audio.
 - At most six live streams play at once; further tiles show a paused placeholder.
 - A stream that errors is rebuilt with exponential backoff (2 s to 30 s). The old player is released before a new decoder is created; the TV's hardware decoder pool fails otherwise.
@@ -185,10 +187,9 @@ Frigate endpoints in use (`data/FrigateApi.kt`). Verified on 0.16.2 (see `ARCHIT
 
 ## Not yet done
 
-- Device verification of the refactor and of Frigate login and certificate pinning (the merged code has not been run on a TV or phone)
+- Google TV verification of the refactor
 - Login and pinning against a live Frigate server with auth enforced
 - RTSP credentials (go2rtc authentication is not supported)
-- Phone UI verification (portrait, landscape, touch)
 - Network-loss recovery on device (covered by unit tests only)
 - Audio verification (audible output)
 - Full acceptance run from `instructions.md` §18

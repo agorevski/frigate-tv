@@ -74,8 +74,8 @@ private val DimBg = Ink.copy(alpha = 0.55f)
 private val TopFade = Brush.verticalGradient(listOf(Ink.copy(alpha = 0.85f), Color.Transparent))
 
 /**
- * One camera filling the screen (main stream, with audio). LEFT/RIGHT switch cameras, OK toggles the
- * overlay, and BACK returns to the grid. The overlay hides after [CONTROLS_TIMEOUT_MS] of inactivity.
+ * One camera filling the screen (main stream, with audio). The phone overlay has camera and grid
+ * buttons; on TV, LEFT/RIGHT switch cameras, OK toggles the overlay, and BACK returns to the grid.
  */
 @Composable
 internal fun FullscreenView(
@@ -96,10 +96,16 @@ internal fun FullscreenView(
     var controlsVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     val rootRequester = remember { FocusRequester() }
+    val television = isTelevision()
     val context = LocalContext.current
     val timeFormat = remember(context) { android.text.format.DateFormat.getTimeFormat(context) }
     // Read once per interaction: the overlay is only up for a few seconds, so no ticking clock is needed.
     val clock = remember(interaction) { timeFormat.format(Date()) }
+
+    fun switchCamera(step: Int) {
+        onSwitch(cams[(index + step + cams.size) % cams.size].id)
+        interaction++
+    }
 
     // Any interaction shows the controls for a few seconds.
     LaunchedEffect(interaction) {
@@ -130,13 +136,11 @@ internal fun FullscreenView(
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.DirectionLeft -> {
-                        onSwitch(cams[(index - 1 + cams.size) % cams.size].id)
-                        interaction++
+                        switchCamera(-1)
                         true
                     }
                     Key.DirectionRight -> {
-                        onSwitch(cams[(index + 1) % cams.size].id)
-                        interaction++
+                        switchCamera(1)
                         true
                     }
                     else -> {
@@ -246,15 +250,20 @@ internal fun FullscreenView(
                     .fillMaxWidth()
                     .background(BottomFade)
                     .padding(top = Space.xxl, bottom = Space.lg),
-                horizontalArrangement = Arrangement.spacedBy(Space.xl, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (television) Space.xl else Space.xs,
+                    Alignment.CenterHorizontally,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isTelevision()) {
+                if (television) {
                     KeyHint("◀ ▶", "Switch camera")
                     KeyHint("OK", "Hide controls")
                     KeyHint("BACK", "Grid")
                 } else {
-                    Text("Tap to hide controls · Back returns to the grid", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    if (cams.size > 1) FocusButton("Previous", { switchCamera(-1) })
+                    FocusButton("Camera grid", onExit)
+                    if (cams.size > 1) FocusButton("Next", { switchCamera(1) })
                 }
             }
         }

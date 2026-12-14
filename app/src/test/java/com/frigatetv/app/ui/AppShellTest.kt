@@ -7,12 +7,27 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 class AppShellTest : FrigateUiTest() {
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-port")
+    fun narrowPhoneCanTapSettingsWithoutScrollingTabs() {
+        launchApp()
+        waitForText("Front")
+        compose.onNodeWithContentDescription("Connected").assertIsDisplayed()
+        compose.onNodeWithText("Settings").performTouchInput { click() }
+        waitForText("Server profiles")
+        compose.onNodeWithText("Settings").assertIsSelected()
+    }
 
     @Test
     fun tabRowShowsAllFourTabs() {

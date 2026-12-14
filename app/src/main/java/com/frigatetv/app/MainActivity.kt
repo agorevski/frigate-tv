@@ -19,6 +19,7 @@ import com.frigatetv.app.ui.FrigateTvApp
 import com.frigatetv.app.ui.FrigateTvTheme
 import com.frigatetv.app.ui.Ink
 import com.frigatetv.app.ui.SplashScreen
+import com.frigatetv.app.ui.isTelevision
 
 class MainActivity : ComponentActivity() {
 
@@ -30,11 +31,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             FrigateTvTheme {
-                // The app starts immediately; the splash is an overlay that is removed after its hold.
                 var showSplash by rememberSaveable { mutableStateOf(true) }
                 Box(Modifier.fillMaxSize()) {
                     FrigateTvApp(viewModel)
-                    if (showSplash) {
+                    if (showSplash && isTelevision()) {
                         SplashScreen { showSplash = false }
                     } else {
                         LaunchedEffect(Unit) { dropSplashWindowBackground() }

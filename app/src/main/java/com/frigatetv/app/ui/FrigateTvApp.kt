@@ -43,6 +43,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -142,16 +145,15 @@ private fun TopBar(
     onSelect: (Tab) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().background(TopBarBrush)) {
-        // Narrow (phone portrait) screens drop the server name and status label so the tabs fit.
         val compact = maxWidth < 600.dp
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (compact) Space.sm else Space.lg, vertical = Space.xs),
+                .padding(horizontal = if (compact) Space.xs else Space.lg, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BrandMark()
             if (!compact) {
+                BrandMark()
                 Spacer(Modifier.width(Space.sm))
                 // The server name is the only emphasized identity text; status and clock stay quiet.
                 Text(
@@ -162,21 +164,23 @@ private fun TopBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 220.dp),
                 )
+                Spacer(Modifier.width(Space.lg))
             }
-            Spacer(Modifier.width(if (compact) Space.xs else Space.lg))
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(Space.xxs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Tab.entries.forEach { tab ->
-                    TabPill(tab.label, tab == selected, requesters.getValue(tab)) { onSelect(tab) }
+                    TabPill(tab.label, tab == selected, requesters.getValue(tab), compact) { onSelect(tab) }
                 }
             }
             Spacer(Modifier.width(if (compact) Space.xs else Space.md))
             ConnectionStatus(connection, showLabel = !compact)
-            Spacer(Modifier.width(if (compact) Space.sm else Space.lg))
-            Clock()
+            if (!compact) {
+                Spacer(Modifier.width(Space.lg))
+                Clock()
+            }
         }
     }
 }
@@ -192,7 +196,13 @@ private fun BrandMark() {
 }
 
 @Composable
-private fun TabPill(label: String, selected: Boolean, requester: FocusRequester, onClick: () -> Unit) {
+private fun TabPill(
+    label: String,
+    selected: Boolean,
+    requester: FocusRequester,
+    compact: Boolean,
+    onClick: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     val bg by animateColorAsState(
         when {
@@ -206,11 +216,14 @@ private fun TabPill(label: String, selected: Boolean, requester: FocusRequester,
     FocusSurface(
         onClick = onClick,
         modifier = Modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .semantics { this.selected = selected },
+            .defaultMinSize(minWidth = 48.dp, minHeight = if (compact) 48.dp else 44.dp)
+            .semantics {
+                this.selected = selected
+                role = Role.Tab
+            },
         background = bg,
         shape = PillShape,
-        contentPadding = PaddingValues(horizontal = Space.md, vertical = Space.xs),
+        contentPadding = PaddingValues(horizontal = if (compact) Space.xs else Space.md, vertical = Space.xs),
         focusRequester = requester,
         onFocus = { focused = it },
     ) {
@@ -221,7 +234,7 @@ private fun TabPill(label: String, selected: Boolean, requester: FocusRequester,
                 focused -> TextPrimary
                 else -> TextSecondary
             },
-            style = MaterialTheme.typography.labelLarge,
+            style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
@@ -236,7 +249,10 @@ private fun ConnectionStatus(connection: Connection, showLabel: Boolean = true) 
         is Connection.Connected -> Triple(LiveGreen, "Connected", false)
         is Connection.Failed -> Triple(Danger, "Offline", false)
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = if (showLabel) Modifier else Modifier.semantics { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         PulsingDot(dot, active = connecting)
         if (showLabel) {
             Spacer(Modifier.width(Space.xs))
